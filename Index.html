@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gestión de Clientes con Firebase</title>
+    <style>
+        :root {
+            --primary-color: #007bff;
+            --danger-color: #dc3545;
+            --warning-color: #ffc107;
+            --secondary-color: #6c757d;
+            --bg-color: #f4f7f6;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            padding: 20px;
+            color: #333;
+        }
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 10px;
+            margin-bottom: 20px;
+        }
+        .header h2 { margin: 0; padding: 0; }
+
+        .form-group {
+            display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap;
+        }
+        input {
+            flex: 1; padding: 10px; border: 1px solid #ccc; border-radius: 4px;
+        }
+        button {
+            padding: 10px 15px; border: none; border-radius: 4px; cursor: pointer; color: white; font-weight: bold;
+        }
+        .btn-add { background-color: var(--primary-color); }
+        .btn-edit { background-color: var(--warning-color); color: #000; }
+        .btn-delete { background-color: var(--danger-color); }
+        .btn-history { background-color: var(--secondary-color); }
+        
+        .search-bar { width: 100%; margin-bottom: 20px; box-sizing: border-box; }
+        
+        table {
+            width: 100%; border-collapse: collapse; margin-bottom: 30px;
+        }
+        th, td {
+            text-align: left; padding: 12px; border-bottom: 1px solid #ddd;
+        }
+        th { background-color: #f8f9fa; }
+        .actions { display: flex; gap: 5px; }
+        
+        /* Modal */
+        .modal {
+            display: none; 
+            position: fixed; 
+            z-index: 1000; 
+            left: 0; top: 0;
+            width: 100%; height: 100%; 
+            background-color: rgba(0,0,0,0.5); 
+            overflow: auto;
+        }
+        .modal-content {
+            background-color: #fff;
+            margin: 10% auto; 
+            padding: 25px;
+            border-radius: 8px;
+            width: 80%;
+            max-width: 750px;
+            position: relative;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+        }
+        .close-btn {
+            position: absolute;
+            top: 15px; right: 20px;
+            font-size: 28px; font-weight: bold;
+            color: #aaa; cursor: pointer;
+        }
+        .close-btn:hover { color: #000; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <h2>Gestión de Clientes (Firebase)</h2>
+        <button class="btn-history" onclick="abrirHistorial()">📋 Ver Historial</button>
+    </div>
+    
+    <form id="clientForm" class="form-group">
+        <input type="hidden" id="clientId">
+        <input type="text" id="nombre" placeholder="Nombre completo" required>
+        <input type="tel" id="telefono" placeholder="Teléfono" required>
+        <input type="email" id="email" placeholder="Correo Electrónico" required>
+        <button type="submit" class="btn-add" id="submitBtn">Guardar Cliente</button>
+        <button type="button" class="btn-edit" id="cancelBtn" style="display:none;" onclick="cancelarEdicion()">Cancelar</button>
+    </form>
+
+    <input type="text" id="buscador" class="search-bar" placeholder="Buscar por nombre, teléfono o email..." onkeyup="filtrarClientes()">
+
+    <h3>Base de Datos General</h3>
+    <table>
+        <thead>
+            <tr>
+                <th>Nombre</th>
+                <th>Teléfono</th>
+                <th>Email</th>
+                <th>Acciones</th>
+            </tr>
+        </thead>
+        <tbody id="tablaClientes">
+            <tr><td colspan="4">Cargando clientes desde Firebase...</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<div id="historialModal" class="modal">
+    <div class="modal-content">
+        <span class="close-btn" onclick="cerrarHistorial()">&times;</span>
+        <h3>Historial de Registros Eliminados</h3>
+        <table style="margin-top: 20px;">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    <th>Teléfono</th>
+                    <th>Email</th>
+                    <th>Fecha de Eliminación</th>
+                </tr>
+            </thead>
+            <tbody id="tablaHistorial">
+                </tbody>
+        </table>
+    </div>
+</div>
+
+<script type="module">
+    // Importar SDKs desde CDN
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { 
+        getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot 
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    // Tu configuración de Firebase
+    const firebaseConfig = {
+        apiKey: "AIzaSyBWhGn1NrRY_4YVR60K_LoS4Rqz1Fxmrqs",
+        authDomain: "clientes-xd.firebaseapp.com",
+        projectId: "clientes-xd",
+        storageBucket: "clientes-xd.firebasestorage.app",
+        messagingSenderId: "573710792020",
+        appId: "1:573710792020:web:d98a9eb3e18ace5fb804c1",
+        measurementId: "G-KR7EDVM580"
+    };
+
+    // Inicializar Firebase y Firestore
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // Arreglos locales corregidos (sin espacios en la variable)
+    let clientesLocales = [];
+    let historialLocal = [];
+    let filtroActual = "";
+
+    const form = document.getElementById('clientForm');
+    const submitBtn = document.getElementById('submitBtn');
+    const cancelBtn = document.getElementById('cancelBtn');
+    const modal = document.getElementById('historialModal');
+
+    // --- ESCUCHAR CAMBIOS EN TIEMPO REAL ---
+
+    // Escuchar colección de clientes activos
+    onSnapshot(collection(db, "clientes"), (snapshot) => {
+        clientesLocales = [];
+        snapshot.forEach((doc) => {
+            clientesLocales.push({ id: doc.id, ...doc.data() });
+        });
+        renderizarTablas(filtroActual);
+    });
+
+    // Escuchar colección de historial
+    onSnapshot(collection(db, "historial"), (snapshot) => {
+        historialLocal = [];
+        snapshot.forEach((doc) => {
+            historialLocal.push({ id: doc.id, ...doc.data() });
+        });
+        renderizarTablas(filtroActual);
+    });
+
+    // --- ACCIONES DEL FORMULARIO ---
+
+    form.addEventListener('submit', async function(e) {
+        e.preventDefault();
+        
+        const id = document.getElementById('clientId').value;
+        const nombre = document.getElementById('nombre').value;
+        const telefono = document.getElementById('telefono').value;
+        const email = document.getElementById('email').value;
+
+        try {
+            if (id) {
+                // Modificar en Firebase
+                const clienteRef = doc(db, "clientes", id);
+                await updateDoc(clienteRef, { nombre, telefono, email });
+                cancelarEdicion();
+            } else {
+                // Crear en Firebase
+                await addDoc(collection(db, "clientes"), { nombre, telefono, email });
+            }
+            form.reset();
+        } catch (error) {
+            console.error("Error al guardar los datos: ", error);
+        }
+    });
+
+    // --- FUNCIONES ASIGNADAS A WINDOW PARA EL HTML ---
+
+    window.renderizarTablas = function(filtro = "") {
+        const tbodyClientes = document.getElementById('tablaClientes');
+        const tbodyHistorial = document.getElementById('tablaHistorial');
+        
+        tbodyClientes.innerHTML = '';
+        tbodyHistorial.innerHTML = '';
+
+        // Clientes activos con filtro
+        const clientesFiltrados = clientesLocales.filter(c => 
+            (c.nombre || "").toLowerCase().includes(filtro.toLowerCase()) ||
+            (c.telefono || "").toLowerCase().includes(filtro.toLowerCase()) ||
+            (c.email || "").toLowerCase().includes(filtro.toLowerCase())
+        );
+
+        if(clientesFiltrados.length === 0) {
+            tbodyClientes.innerHTML = '<tr><td colspan="4" style="text-align:center;">No se encontraron registros</td></tr>';
+        } else {
+            clientesFiltrados.forEach(c => {
+                tbodyClientes.innerHTML += `
+                    <tr>
+                        <td>${c.nombre}</td>
+                        <td>${c.telefono}</td>
+                        <td>${c.email}</td>
+                        <td class="actions">
+                            <button class="btn-edit" onclick="cargarEdicion('${c.id}')">Editar</button>
+                            <button class="btn-delete" onclick="eliminarCliente('${c.id}')">Borrar</button>
+                        </td>
+                    </tr>
+                `;
+            });
+        }
+
+        // Historial
+        historialLocal.forEach(h => {
+            tbodyHistorial.innerHTML += `
+                <tr>
+                    <td>${h.nombre}</td>
+                    <td>${h.telefono}</td>
+                    <td>${h.email}</td>
+                    <td><small>${h.fechaEliminacion}</small></td>
+                </tr>
+            `;
+        });
+    }
+
+    window.cargarEdicion = function(id) {
+        const cliente = clientesLocales.find(c => c.id === id);
+        if(!cliente) return;
+
+        document.getElementById('clientId').value = cliente.id;
+        document.getElementById('nombre').value = cliente.nombre;
+        document.getElementById('telefono').value = cliente.telefono;
+        document.getElementById('email').value = cliente.email;
+        
+        submitBtn.textContent = 'Actualizar Cliente';
+        submitBtn.classList.replace('btn-add', 'btn-edit');
+        cancelBtn.style.display = 'block';
+    }
+
+    window.cancelarEdicion = function() {
+        document.getElementById('clientId').value = '';
+        form.reset();
+        submitBtn.textContent = 'Guardar Cliente';
+        submitBtn.classList.replace('btn-edit', 'btn-add');
+        cancelBtn.style.display = 'none';
+    }
+
+    window.eliminarCliente = async function(id) {
+        if(confirm("¿Estás seguro de que quieres eliminar a este cliente?")) {
+            const cliente = clientesLocales.find(c => c.id === id);
+            if(!cliente) return;
+
+            try {
+                await addDoc(collection(db, "historial"), {
+                    nombre: cliente.nombre,
+                    telefono: cliente.telefono,
+                    email: cliente.email,
+                    fechaEliminacion: new Date().toLocaleString('es-ES')
+                });
+                await deleteDoc(doc(db, "clientes", id));
+            } catch (error) {
+                console.error("Error al eliminar el cliente: ", error);
+            }
+        }
+    }
+
+    window.filtrarClientes = function() {
+        filtroActual = document.getElementById('buscador').value;
+        renderizarTablas(filtroActual);
+    }
+
+    window.abrirHistorial = function() { modal.style.display = "block"; }
+    window.cerrarHistorial = function() { modal.style.display = "none"; }
+
+    window.onclick = function(event) {
+        if (event.target == modal) { cerrarHistorial(); }
+    }
+</script>
+
+</body>
+</html>
