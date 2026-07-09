@@ -18,16 +18,52 @@
             margin: 0;
             padding: 20px;
             color: #333;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 90vh;
         }
         .container {
+            width: 100%;
             max-width: 900px;
-            margin: 0 auto;
             background: white;
             padding: 20px;
             border-radius: 8px;
             box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            box-sizing: border-box;
         }
         
+        /* Pantalla de Login */
+        .login-card {
+            max-width: 400px;
+            text-align: center;
+            padding: 40px 20px;
+            margin: 0 auto;
+        }
+        .btn-google {
+            background-color: #fff;
+            color: #757575;
+            border: 1px solid #ddd;
+            padding: 12px 24px;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 4px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: background-color 0.2s;
+        }
+        .btn-google:hover {
+            background-color: #f1f1f1;
+        }
+        .btn-google img {
+            width: 20px;
+            height: 20px;
+        }
+
+        /* Estilos del Dashboard */
         .header {
             display: flex;
             justify-content: space-between;
@@ -35,8 +71,19 @@
             border-bottom: 2px solid var(--primary-color);
             padding-bottom: 10px;
             margin-bottom: 20px;
+            flex-wrap: wrap;
+            gap: 10px;
         }
         .header h2 { margin: 0; padding: 0; }
+        .user-nav {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        .user-info {
+            font-size: 14px;
+            font-weight: 600;
+        }
 
         .form-group {
             display: flex; gap: 10px; margin-bottom: 15px; flex-wrap: wrap;
@@ -51,6 +98,7 @@
         .btn-edit { background-color: var(--warning-color); color: #000; }
         .btn-delete { background-color: var(--danger-color); }
         .btn-history { background-color: var(--secondary-color); }
+        .btn-logout { background-color: #343a40; }
         
         .search-bar { width: 100%; margin-bottom: 20px; box-sizing: border-box; }
         
@@ -94,10 +142,24 @@
 </head>
 <body>
 
-<div class="container">
+<div id="loginContainer" class="container login-card" style="display: none;">
+    <h2>Acceso al Sistema</h2>
+    <p>Inicia sesión con tu cuenta de Google para gestionar los clientes.</p>
+    <br>
+    <button class="btn-google" onclick="loginConGoogle()">
+        <img src="https://fonts.gstatic.com/navigator/images/brands/mc/google_v2.svg" alt="Google Logo">
+        Iniciar sesión con Google
+    </button>
+</div>
+
+<div id="appContainer" class="container" style="display: none;">
     <div class="header">
         <h2>Gestión de Clientes (Firebase)</h2>
-        <button class="btn-history" onclick="abrirHistorial()">📋 Ver Historial</button>
+        <div class="user-nav">
+            <span id="userInfo" class="user-info">Cargando usuario...</span>
+            <button class="btn-history" onclick="abrirHistorial()">📋 Ver Historial</button>
+            <button class="btn-logout" onclick="cerrarSesion()">🚪 Salir</button>
+        </div>
     </div>
     
     <form id="clientForm" class="form-group">
@@ -111,7 +173,7 @@
 
     <input type="text" id="buscador" class="search-bar" placeholder="Buscar por nombre, teléfono o email..." onkeyup="filtrarClientes()">
 
-    <h3>Base de Datos General</h3>
+    <h3>Base Datos General</h3>
     <table>
         <thead>
             <tr>
@@ -140,20 +202,17 @@
                     <th>Fecha de Eliminación</th>
                 </tr>
             </thead>
-            <tbody id="tablaHistorial">
-                </tbody>
+            <tbody id="tablaHistorial"></tbody>
         </table>
     </div>
 </div>
 
 <script type="module">
-    // Importar SDKs desde CDN
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-    import { 
-        getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot 
-    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+    // IMPORTACIÓN DEL SDK DE AUTENTICACIÓN
+    import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
 
-    // Tu configuración de Firebase
     const firebaseConfig = {
         apiKey: "AIzaSyBWhGn1NrRY_4YVR60K_LoS4Rqz1Fxmrqs",
         authDomain: "clientes-xd.firebaseapp.com",
@@ -164,11 +223,11 @@
         measurementId: "G-KR7EDVM580"
     };
 
-    // Inicializar Firebase y Firestore
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
+    const auth = getAuth(app);
+    const provider = new GoogleAuthProvider();
 
-    // Arreglos locales corregidos (sin espacios en la variable)
     let clientesLocales = [];
     let historialLocal = [];
     let filtroActual = "";
@@ -178,31 +237,36 @@
     const cancelBtn = document.getElementById('cancelBtn');
     const modal = document.getElementById('historialModal');
 
-    // --- ESCUCHAR CAMBIOS EN TIEMPO REAL ---
+    // --- MONITOREO DEL ESTADO DE AUTENTICACIÓN ---
+    onAuthStateChanged(auth, (user) => {
+        if (user) {
+            // Usuario logueado: Mostrar app, ocultar login
+            document.getElementById('loginContainer').style.display = 'none';
+            document.getElementById('appContainer').style.display = 'block';
+            document.getElementById('userInfo').textContent = `👤 ${user.displayName}`;
+        } else {
+            // Usuario deslogueado: Mostrar login, ocultar app
+            document.getElementById('appContainer').style.display = 'none';
+            document.getElementById('loginContainer').style.display = 'block';
+        }
+    });
 
-    // Escuchar colección de clientes activos
+    // --- ESCUCHAR CAMBIOS EN TIEMPO REAL ---
     onSnapshot(collection(db, "clientes"), (snapshot) => {
         clientesLocales = [];
-        snapshot.forEach((doc) => {
-            clientesLocales.push({ id: doc.id, ...doc.data() });
-        });
+        snapshot.forEach((doc) => { clientesLocales.push({ id: doc.id, ...doc.data() }); });
         renderizarTablas(filtroActual);
     });
 
-    // Escuchar colección de historial
     onSnapshot(collection(db, "historial"), (snapshot) => {
         historialLocal = [];
-        snapshot.forEach((doc) => {
-            historialLocal.push({ id: doc.id, ...doc.data() });
-        });
+        snapshot.forEach((doc) => { historialLocal.push({ id: doc.id, ...doc.data() }); });
         renderizarTablas(filtroActual);
     });
 
     // --- ACCIONES DEL FORMULARIO ---
-
     form.addEventListener('submit', async function(e) {
         e.preventDefault();
-        
         const id = document.getElementById('clientId').value;
         const nombre = document.getElementById('nombre').value;
         const telefono = document.getElementById('telefono').value;
@@ -210,30 +274,37 @@
 
         try {
             if (id) {
-                // Modificar en Firebase
-                const clienteRef = doc(db, "clientes", id);
-                await updateDoc(clienteRef, { nombre, telefono, email });
+                await updateDoc(doc(db, "clientes", id), { nombre, telefono, email });
                 cancelarEdicion();
             } else {
-                // Crear en Firebase
                 await addDoc(collection(db, "clientes"), { nombre, telefono, email });
             }
             form.reset();
-        } catch (error) {
-            console.error("Error al guardar los datos: ", error);
-        }
+        } catch (error) { console.error("Error al guardar: ", error); }
     });
 
-    // --- FUNCIONES ASIGNADAS A WINDOW PARA EL HTML ---
+    // --- FUNCIONES GLOBALES (WINDOW) ---
+    window.loginConGoogle = async function() {
+        try {
+            await signInWithPopup(auth, provider);
+        } catch (error) {
+            console.error("Error al autenticar con Google: ", error);
+            alert("No se pudo iniciar sesión. Revisa las configuraciones de Firebase.");
+        }
+    }
+
+    window.cerrarSesion = async function() {
+        try {
+            await signOut(auth);
+        } catch (error) { console.error("Error al cerrar sesión: ", error); }
+    }
 
     window.renderizarTablas = function(filtro = "") {
         const tbodyClientes = document.getElementById('tablaClientes');
         const tbodyHistorial = document.getElementById('tablaHistorial');
-        
         tbodyClientes.innerHTML = '';
         tbodyHistorial.innerHTML = '';
 
-        // Clientes activos con filtro
         const clientesFiltrados = clientesLocales.filter(c => 
             (c.nombre || "").toLowerCase().includes(filtro.toLowerCase()) ||
             (c.telefono || "").toLowerCase().includes(filtro.toLowerCase()) ||
@@ -253,12 +324,10 @@
                             <button class="btn-edit" onclick="cargarEdicion('${c.id}')">Editar</button>
                             <button class="btn-delete" onclick="eliminarCliente('${c.id}')">Borrar</button>
                         </td>
-                    </tr>
-                `;
+                    </tr>`;
             });
         }
 
-        // Historial
         historialLocal.forEach(h => {
             tbodyHistorial.innerHTML += `
                 <tr>
@@ -266,20 +335,17 @@
                     <td>${h.telefono}</td>
                     <td>${h.email}</td>
                     <td><small>${h.fechaEliminacion}</small></td>
-                </tr>
-            `;
+                </tr>`;
         });
     }
 
     window.cargarEdicion = function(id) {
         const cliente = clientesLocales.find(c => c.id === id);
         if(!cliente) return;
-
         document.getElementById('clientId').value = cliente.id;
         document.getElementById('nombre').value = cliente.nombre;
         document.getElementById('telefono').value = cliente.telefono;
         document.getElementById('email').value = cliente.email;
-        
         submitBtn.textContent = 'Actualizar Cliente';
         submitBtn.classList.replace('btn-add', 'btn-edit');
         cancelBtn.style.display = 'block';
@@ -297,7 +363,6 @@
         if(confirm("¿Estás seguro de que quieres eliminar a este cliente?")) {
             const cliente = clientesLocales.find(c => c.id === id);
             if(!cliente) return;
-
             try {
                 await addDoc(collection(db, "historial"), {
                     nombre: cliente.nombre,
@@ -306,9 +371,7 @@
                     fechaEliminacion: new Date().toLocaleString('es-ES')
                 });
                 await deleteDoc(doc(db, "clientes", id));
-            } catch (error) {
-                console.error("Error al eliminar el cliente: ", error);
-            }
+            } catch (error) { console.error("Error al eliminar: ", error); }
         }
     }
 
@@ -319,11 +382,7 @@
 
     window.abrirHistorial = function() { modal.style.display = "block"; }
     window.cerrarHistorial = function() { modal.style.display = "none"; }
-
-    window.onclick = function(event) {
-        if (event.target == modal) { cerrarHistorial(); }
-    }
+    window.onclick = function(event) { if (event.target == modal) { cerrarHistorial(); } }
 </script>
-
 </body>
 </html>
